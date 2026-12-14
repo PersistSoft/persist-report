@@ -1,6 +1,7 @@
 package com.persist.reports.rest;
 
 import com.persist.reports.rest.commons.ApiConst;
+import com.persist.reports.service.PdfService;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -22,8 +23,12 @@ import java.io.OutputStream;
 public class ImageController {
     @GetMapping("/{imageName}")
     void createPdf(@PathVariable String imageName, HttpServletResponse response) {
-        String imagePath = String.format("/tmp/%s.jpg", imageName);
-        File file = new File(imagePath);
+        // Solo se sirven los logos temporales que genera PdfService (nombres UUID).
+        if (!imageName.matches("[0-9a-fA-F-]{36}")) {
+            response.setStatus(HttpServletResponse.SC_NOT_FOUND);
+            return;
+        }
+        File file = PdfService.imagePath(imageName).toFile();
 
         if (!file.exists()) {
             response.setStatus(HttpServletResponse.SC_NOT_FOUND);

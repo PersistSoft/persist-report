@@ -13,8 +13,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.StringReader;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Base64;
+import java.util.UUID;
 
 @Slf4j
 @Service
@@ -40,13 +42,20 @@ public class PdfService {
             document.addCreationDate();
             document.addTitle("Acta de entrega");
 
-            this.convertImage(pdfDTO);
+            // Nombre de archivo generado por el servidor: nunca se usa texto del cliente como
+            // ruta (evita path traversal) y cada reporte tiene su propio logo (evita mezclas).
+            String imageId = UUID.randomUUID().toString();
+            try {
+                this.convertImage(pdfDTO, imageId);
 
-            String template = pdfDTO.isHasHeader() ? getHeader(pdfDTO.getProjectName()).concat(pdfDTO.getHtmlTemplate()) : pdfDTO.getHtmlTemplate();
+                String template = pdfDTO.isHasHeader() ? getHeader(imageId, pdfDTO.getProjectName()).concat(pdfDTO.getHtmlTemplate()) : pdfDTO.getHtmlTemplate();
 
-            XMLWorkerHelper.getInstance()
-                    .parseXHtml(writer, document, new StringReader(template));
-            document.close();
+                XMLWorkerHelper.getInstance()
+                        .parseXHtml(writer, document, new StringReader(template));
+                document.close();
+            } finally {
+                Files.deleteIfExists(imagePath(imageId));
+            }
 
             return out.toByteArray();
         }catch (DocumentException ex) {
@@ -58,7 +67,11 @@ public class PdfService {
         return null;
     }
 
-    private void convertImage(PdfDTO pdfDTO){
+    public static Path imagePath(String imageId) {
+        return Paths.get(System.getProperty("java.io.tmpdir"), imageId + ".jpg");
+    }
+
+    private void convertImage(PdfDTO pdfDTO, String imageId){
         try {
             if(!pdfDTO.isHasHeader()){
                 return;
@@ -66,21 +79,21 @@ public class PdfService {
 
             String images [] = pdfDTO.getBase64Image().split(",");
 
-            if(images.length == 0 ){
+            if(images.length < 2){
                 return;
             }
 
             byte[] decodedBytes = Base64.getDecoder().decode(images[1]);
-            Files.write(Paths.get(String.format("/tmp/%s.jpg", pdfDTO.getProjectName())), decodedBytes);
-        } catch (IOException e) {
+            Files.write(imagePath(imageId), decodedBytes);
+        } catch (IOException | IllegalArgumentException e) {
             e.printStackTrace();
         }
     }
 
-    private String getHeader(String name){
+    private String getHeader(String imageId, String name){
         return String.format("<p align='left'>" +
                 "<img height='60px' style='object-fit: contain;' src='http://localhost:8082/api-report/v1/images/%s' alt='%s'/>" +
-                "</p>", name, name);
+                "</p>", imageId, name);
     }
 
 }
